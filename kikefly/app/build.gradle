@@ -28,7 +28,7 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig (keystore != null && keystore.exists()) ? signingConfigs.release : signingConfigs.debug
+            signingConfig((keystore != null && keystore.exists()) ? signingConfigs.release : signingConfigs.debug)
         }
     }
     compileOptions {
