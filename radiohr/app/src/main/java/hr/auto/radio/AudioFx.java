@@ -34,6 +34,7 @@ final class AudioFx {
     private static Virtualizer virt;
     private static Object loud; // LoudnessEnhancer (API 19+)
     private static int session = -1;
+    private static boolean eqFailed;
 
     private AudioFx() {}
 
@@ -58,6 +59,7 @@ final class AudioFx {
         virt = null;
         loud = null;
         session = -1;
+        eqFailed = false;
     }
 
     /** Re-applies all settings (called when the user moves a slider). */
@@ -65,8 +67,9 @@ final class AudioFx {
         if (session < 0) return;
         Prefs p = Prefs.get(c);
         boolean on = p.eqEnabled();
-        if (on && eq == null) {
-            try { eq = new Equalizer(0, session); } catch (Throwable e) { eq = null; }
+        if (eq == null && !eqFailed) {
+            // created even when off, so the equalizer screen can show the real bands
+            try { eq = new Equalizer(0, session); } catch (Throwable e) { eq = null; eqFailed = true; }
         }
         if (eq != null) {
             try {
@@ -184,7 +187,14 @@ final class AudioFx {
     }
 
     /** Creates a temporary equalizer to read band info when nothing is playing. */
-    static Equalizer probe() {
+    static Equalizer probe(Context c) {
+        if (Build.VERSION.SDK_INT >= 21) {
+            try {
+                android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+                return new Equalizer(0, am.generateAudioSessionId());
+            } catch (Throwable ignored) {
+            }
+        }
         try {
             return new Equalizer(0, 0);
         } catch (Throwable e) {

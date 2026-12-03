@@ -191,6 +191,15 @@ def probe(url, depth=0):
         r.close()
 
 
+def stream_the_world(u):
+    """Same as the app: a fixed StreamTheWorld server → the load-balanced redirect link."""
+    m = re.search(r"streamtheworld\.com/([A-Za-z0-9_]+)(?:\.aac|\.mp3)?(?:[?#].*)?$", u)
+    if "livestream-redirect" in u or not m:
+        return None
+    call = re.sub(r"_SC$", "", m.group(1))
+    return "https://playerservices.streamtheworld.com/api/livestream-redirect/" + call + (".mp3" if ".mp3" in u else ".aac")
+
+
 def twin(u):
     if u.endswith("#video"):
         return None
@@ -232,7 +241,10 @@ _cache = {}
 
 def cached_probe(u):
     if u not in _cache:
-        _cache[u] = probe(u)
+        ok, d = probe(u)
+        if not ok and ("timed out" in d or "Timeout" in d or "reset" in d.lower()):
+            ok, d = probe(u)  # slow servers: one more try
+        _cache[u] = (ok, d)
     return _cache[u]
 
 
@@ -261,6 +273,9 @@ def check_station(st, rb_by_key):
 
     for u in cands:
         test(u)
+    if not working:
+        for u in cands:
+            test(stream_the_world(u))
     if not working:
         for u in cands:
             test(twin(u))

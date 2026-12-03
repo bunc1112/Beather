@@ -42,7 +42,7 @@ public class EqualizerActivity extends Activity {
         Ui.window(this);
         eq = AudioFx.equalizer();
         if (eq == null) {
-            eq = AudioFx.probe();
+            eq = AudioFx.probe(this);
             ownEq = eq != null;
         }
         setContentView(build());
