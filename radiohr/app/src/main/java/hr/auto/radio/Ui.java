@@ -63,6 +63,7 @@ final class Ui {
     static void window(Activity a) {
         Window w = a.getWindow();
         Prefs p = Prefs.get(a);
+        boolean full = p.fullscreen();
         if (Build.VERSION.SDK_INT >= 21) {
             w.setStatusBarColor(BG);
             w.setNavigationBarColor(BG);
@@ -70,7 +71,13 @@ final class Ui {
         w.getDecorView().setBackgroundColor(BG);
         if (p.keepScreenOn()) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if (p.fullscreen()) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Android 11+: modern API. On Android 15+ the app is always drawn edge-to-edge,
+            // so the content is padded to stay clear of the status bar, nav bar and camera cut-out.
+            Modern.apply(a, w, full);
+            return;
+        }
+        if (full) {
             w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
             if (Build.VERSION.SDK_INT >= 19) {
                 w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
@@ -79,7 +86,50 @@ final class Ui {
             }
         } else {
             w.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            if (Build.VERSION.SDK_INT >= 19) w.getDecorView().setSystemUiVisibility(0);
+            if (Build.VERSION.SDK_INT >= 23 && light) {
+                w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+            } else if (Build.VERSION.SDK_INT >= 19) {
+                w.getDecorView().setSystemUiVisibility(0);
+            }
+        }
+    }
+
+    @android.annotation.TargetApi(30)
+    private static final class Modern {
+        @SuppressWarnings("deprecation")
+        static void apply(Activity a, Window w, final boolean full) {
+            w.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            w.getDecorView().setSystemUiVisibility(0);
+            android.view.WindowInsetsController c = w.getInsetsController();
+            if (c != null) {
+                int lightBars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                c.setSystemBarsAppearance(light ? lightBars : 0, lightBars);
+                if (full) {
+                    c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    c.hide(android.view.WindowInsets.Type.systemBars());
+                } else {
+                    c.show(android.view.WindowInsets.Type.systemBars());
+                }
+            }
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.layoutInDisplayCutoutMode = full
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+            w.setAttributes(lp);
+
+            final View content = a.findViewById(android.R.id.content);
+            if (content == null) return;
+            content.setOnApplyWindowInsetsListener((v, in) -> {
+                // Full screen: bars are hidden, only avoid the camera hole / notch.
+                // Normal: keep everything between the status bar and the navigation bar.
+                int types = full ? android.view.WindowInsets.Type.displayCutout()
+                        : android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout();
+                android.graphics.Insets i = in.getInsets(types);
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+                return in;
+            });
+            content.requestApplyInsets();
         }
     }
 
