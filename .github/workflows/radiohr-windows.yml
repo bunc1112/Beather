@@ -1,0 +1,75 @@
+name: Build Radio HR+ for Windows
+
+on:
+  push:
+    paths:
+      - "radiohr-desktop/**"
+      - "radiohr/app/src/main/assets/**"
+      - ".github/workflows/radiohr-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: radiohr-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: radiohr-desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: radiohr-desktop/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Test the stream relay
+        run: npm test
+
+      - name: Set version
+        run: npm version "1.0.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+
+      - name: Build RadioHR.exe and RadioHR-Setup.exe
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --win --x64 --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RadioHR-windows
+          path: |
+            radiohr-desktop/dist/RadioHR.exe
+            radiohr-desktop/dist/RadioHR-Setup.exe
+
+      - name: Release notes
+        shell: bash
+        run: |
+          {
+            echo "**RadioHR-Setup.exe**: installs Radio HR+ with Start menu and desktop shortcuts (starts fastest)."
+            echo
+            echo "**RadioHR.exe**: portable, runs without installing."
+            echo
+            echo "Windows 10 or 11, 64-bit. The files are not code-signed, so Windows SmartScreen may warn the first time: click *More info → Run anyway*."
+          } > notes.md
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: radiohr-win-v1.0.${{ github.run_number }}
+          name: Radio HR+ for Windows 1.0.${{ github.run_number }}
+          body_path: radiohr-desktop/notes.md
+          files: |
+            radiohr-desktop/dist/RadioHR.exe
+            radiohr-desktop/dist/RadioHR-Setup.exe
+          target_commitish: ${{ github.sha }}
+          make_latest: false

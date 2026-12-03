@@ -1,0 +1,50 @@
+{
+  "name": "radiohr-desktop",
+  "productName": "Radio HR+",
+  "version": "1.0.0",
+  "description": "Radio HR+ for Windows: Croatian and regional radio stations",
+  "main": "src/main.js",
+  "author": "bunc1112",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/relay.test.js",
+    "dist": "electron-builder --win --x64 --publish never"
+  },
+  "dependencies": {
+    "hls.js": "^1.5.17"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "hr.auto.radio.desktop",
+    "productName": "Radio HR+",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "package.json"],
+    "extraResources": [
+      {
+        "from": "../radiohr/app/src/main/assets",
+        "to": "stations",
+        "filter": ["verified/*.json", "extra_links.json"]
+      }
+    ],
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        { "target": "portable", "arch": ["x64"] },
+        { "target": "nsis", "arch": ["x64"] }
+      ]
+    },
+    "portable": { "artifactName": "RadioHR.exe" },
+    "nsis": {
+      "artifactName": "RadioHR-Setup.exe",
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "Radio HR+"
+    }
+  }
+}

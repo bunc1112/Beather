@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src * data:; media-src * blob:; connect-src *; worker-src blob:">
+  <title>Radio HR+</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <nav id="tabs" class="tabs"></nav>
+    <div class="toolbar">
+      <input id="search" type="search" autocomplete="off" spellcheck="false">
+      <button id="sleepBtn" class="tool" title=""><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg><span id="sleepLeft"></span></button>
+      <button id="settingsBtn" class="tool" title=""><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
+    </div>
+  </header>
+
+  <main id="list" class="list"></main>
+
+  <footer id="player" class="player">
+    <div class="now">
+      <div id="nowLogo" class="logo big"></div>
+      <div class="nowText">
+        <div id="nowName" class="nowName"></div>
+        <div id="nowTitle" class="nowTitle"></div>
+        <div id="nowStatus" class="nowStatus"></div>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="favBtn" class="ctl" title=""><svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z"/></svg></button>
+      <button id="prevBtn" class="ctl" title=""><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5L9 12l10 7z"/></svg></button>
+      <button id="playBtn" class="ctl main" title=""><svg id="playIcon" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg></button>
+      <button id="nextBtn" class="ctl" title=""><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l10 7-10 7z"/></svg></button>
+      <div class="vol">
+        <svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12"/></svg>
+        <input id="volume" type="range" min="0" max="100" step="1">
+      </div>
+    </div>
+  </footer>
+
+  <div id="settings" class="sheet hidden">
+    <div class="sheetBox">
+      <h2 id="sTitle"></h2>
+      <label class="row"><span id="sTheme"></span>
+        <select id="theme"></select>
+      </label>
+      <label class="row"><span id="sAutoplay"></span><input id="autoplay" type="checkbox"></label>
+      <label class="row"><span id="sOnTop"></span><input id="onTop" type="checkbox"></label>
+      <label class="row"><span id="sLogos"></span><input id="logos" type="checkbox"></label>
+      <p id="sKeys" class="muted small"></p>
+      <p id="about" class="muted small"></p>
+      <button id="closeSettings" class="wide"></button>
+    </div>
+  </div>
+
+  <video id="media" class="hidden" preload="none" playsinline></video>
+  <script src="../node_modules/hls.js/dist/hls.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
