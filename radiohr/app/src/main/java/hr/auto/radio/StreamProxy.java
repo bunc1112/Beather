@@ -169,13 +169,13 @@ final class StreamProxy {
             boolean notAudio = lc.contains("mpegurl") || lc.contains("scpls") || lc.contains("xml") || lc.contains("json")
                     || lc.contains("ms-asf") || lc.contains("xspf");
             if (!notAudio && (lc.length() == 0 || lc.startsWith("text/"))) {
-                byte[] head = new byte[64];
-                int n = body.read(head, 0, head.length);
+                byte[] peek = new byte[64];
+                int n = body.read(peek, 0, peek.length);
                 if (n > 0) {
-                    String start = new String(head, 0, n, "ISO-8859-1").trim().toLowerCase(Locale.ROOT);
+                    String start = new String(peek, 0, n, "ISO-8859-1").trim().toLowerCase(Locale.ROOT);
                     notAudio = start.startsWith("<") || start.startsWith("[playlist]") || start.startsWith("#extm3u")
                             || start.startsWith("http://") || start.startsWith("https://") || start.startsWith("{");
-                    body.unread(head, 0, n);
+                    body.unread(peek, 0, n);
                 }
             }
             if (notAudio) {
