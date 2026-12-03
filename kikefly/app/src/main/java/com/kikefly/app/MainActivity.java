@@ -21,6 +21,13 @@ import android.widget.ArrayAdapter;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.osmdroid.config.Configuration;
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
+import org.osmdroid.util.GeoPoint;
+import org.osmdroid.views.MapView;
+import org.osmdroid.views.overlay.Marker;
+import org.osmdroid.views.overlay.Polyline;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Locale;
@@ -32,6 +39,10 @@ public class MainActivity extends Activity {
     private Button startButton, stopButton;
     private Spinner typeSpinner;
     private boolean receiverRegistered;
+    private MapView mapView;
+    private Marker currentMarker;
+    private Polyline flightLine;
+    private boolean hasCenteredOnGps;
 
     private final BroadcastReceiver updates = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -45,14 +56,20 @@ public class MainActivity extends Activity {
             status.setText(active ? "GPS LET AKTIVAN" : "LET ZAUSTAVLJEN");
             startButton.setEnabled(!active);
             stopButton.setEnabled(active);
+            double lat = intent.getDoubleExtra(FlightService.EXTRA_LAT, 0);
+            double lon = intent.getDoubleExtra(FlightService.EXTRA_LON, 0);
+            if (lat != 0 || lon != 0) updateFlightMap(lat, lon, false);
             if (!active) refreshHistory();
         }
     };
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Configuration.getInstance().load(this, getPreferences(MODE_PRIVATE));
+        Configuration.getInstance().setUserAgentValue(getPackageName());
         buildUi();
         refreshHistory();
+        loadSavedTrack();
     }
 
     private void buildUi() {
@@ -81,6 +98,25 @@ public class MainActivity extends Activity {
         grid2.addView(metricCard("VARIO", "0.0", "m/s", 1));
         grid2.addView(metricCard("UDALJENOST", "0.00", "km", 1));
         root.addView(grid2);
+
+        TextView mapTitle = text("GPS KARTA LETA", 18, Color.WHITE, true);
+        mapTitle.setPadding(0, dp(22), 0, dp(8));
+        root.addView(mapTitle);
+        mapView = new MapView(this);
+        mapView.setTileSource(TileSourceFactory.MAPNIK);
+        mapView.setMultiTouchControls(true);
+        mapView.getController().setZoom(10.0);
+        mapView.getController().setCenter(new GeoPoint(45.8150, 15.9819));
+        mapView.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(270)));
+        mapView.setOnTouchListener((v, ev) -> {
+            v.getParent().requestDisallowInterceptTouchEvent(ev.getAction() != android.view.MotionEvent.ACTION_UP
+                    && ev.getAction() != android.view.MotionEvent.ACTION_CANCEL);
+            return false;
+        });
+        root.addView(mapView);
+        TextView mapHint = text("Karta: © OpenStreetMap contributors. Za prikaz karte potrebna je internetska veza; GPS zapis putanje sprema se na uređaj.", 11, Color.LTGRAY, false);
+        mapHint.setPadding(0, dp(6), 0, dp(4));
+        root.addView(mapHint);
 
         TextView elapsedLabel = text("TRAJANJE LETA", 12, Color.LTGRAY, true);
         elapsedLabel.setPadding(0, dp(20), 0, dp(4));
@@ -122,6 +158,59 @@ public class MainActivity extends Activity {
         history.setPadding(0, dp(8), 0, 0);
         root.addView(history);
         setContentView(scroll);
+        flightLine = new Polyline(mapView);
+        flightLine.setWidth(dp(4));
+        flightLine.setColor(Color.rgb(245, 166, 35));
+        mapView.getOverlays().add(flightLine);
+        currentMarker = new Marker(mapView);
+        currentMarker.setTitle("Trenutna GPS pozicija");
+        currentMarker.setEnabled(false);
+        mapView.getOverlays().add(currentMarker);
+    }
+
+    private void updateFlightMap(double lat, double lon, boolean center) {
+        if (mapView == null || (lat == 0 && lon == 0)) return;
+        GeoPoint point = new GeoPoint(lat, lon);
+        if (currentMarker != null) {
+            currentMarker.setPosition(point);
+            currentMarker.setEnabled(true);
+        }
+        if (flightLine != null) {
+            java.util.List<GeoPoint> points = flightLine.getPoints();
+            if (points.isEmpty() || points.get(points.size() - 1).distanceTo(point) > 2) points.add(point);
+            flightLine.setPoints(points);
+        }
+        if (center || !hasCenteredOnGps) {
+            mapView.getController().animateTo(point);
+            if (mapView.getZoomLevelDouble() < 14) mapView.getController().setZoom(14.0);
+            hasCenteredOnGps = true;
+        }
+        mapView.invalidate();
+    }
+
+    private void loadSavedTrack() {
+        if (mapView == null) return;
+        String saved = getSharedPreferences("flight_track", MODE_PRIVATE).getString("points", "");
+        if (saved.isEmpty()) return;
+        flightLine.setPoints(new java.util.ArrayList<GeoPoint>());
+        String[] entries = saved.split(";");
+        GeoPoint last = null;
+        for (String entry : entries) {
+            try {
+                String[] pair = entry.split(",");
+                GeoPoint point = new GeoPoint(Double.parseDouble(pair[0]), Double.parseDouble(pair[1]));
+                if (flightLine != null) flightLine.addPoint(point);
+                last = point;
+            } catch (Exception ignored) { }
+        }
+        if (last != null) {
+            currentMarker.setPosition(last);
+            currentMarker.setEnabled(true);
+            mapView.getController().setCenter(last);
+            mapView.getController().setZoom(14.0);
+            hasCenteredOnGps = true;
+        }
+        mapView.invalidate();
     }
 
     private View metricCard(String label, String initial, String unit, int weight) {
@@ -172,6 +261,9 @@ public class MainActivity extends Activity {
     }
 
     private void startFlightService() {
+        if (flightLine != null) flightLine.setPoints(new java.util.ArrayList<GeoPoint>());
+        hasCenteredOnGps = false;
+        if (mapView != null) mapView.invalidate();
         String type = typeSpinner.getSelectedItemPosition() == 0 ? "Paramotor na leđima" : "Paramotor trike";
         Intent i = new Intent(this, FlightService.class);
         i.setAction(FlightService.ACTION_START);
@@ -220,11 +312,13 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(updates, filter, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(updates, filter);
         receiverRegistered = true;
+        if (mapView != null) mapView.onResume();
         refreshHistory();
     }
 
     @Override protected void onPause() {
         if (receiverRegistered) { unregisterReceiver(updates); receiverRegistered = false; }
+        if (mapView != null) mapView.onPause();
         super.onPause();
     }
 }

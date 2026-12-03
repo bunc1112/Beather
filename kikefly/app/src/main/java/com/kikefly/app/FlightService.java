@@ -30,6 +30,8 @@ public class FlightService extends Service implements LocationListener {
     public static final String EXTRA_CLIMB = "climb";
     public static final String EXTRA_DISTANCE = "distance";
     public static final String EXTRA_ELAPSED = "elapsed";
+    public static final String EXTRA_LAT = "latitude";
+    public static final String EXTRA_LON = "longitude";
     private static final String CHANNEL = "kike_fly_flights";
 
     private LocationManager locationManager;
@@ -43,6 +45,8 @@ public class FlightService extends Service implements LocationListener {
     private float maxSpeedKmh;
     private String flightType = "Paramotor na leđima";
     private boolean running;
+    private double currentLatitude;
+    private double currentLongitude;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -70,6 +74,9 @@ public class FlightService extends Service implements LocationListener {
         speedKmh = 0;
         maxSpeedKmh = 0;
         altitude = 0;
+        currentLatitude = 0;
+        currentLongitude = 0;
+        getSharedPreferences("flight_track", MODE_PRIVATE).edit().putString("points", "").apply();
         startElapsed = SystemClock.elapsedRealtime();
         startForeground(7, notification("Let je aktivan • čeka se GPS"));
         try {
@@ -95,6 +102,9 @@ public class FlightService extends Service implements LocationListener {
             speedKmh = location.getSpeed() * 3.6f;
         }
         if (location.hasAltitude()) altitude = location.getAltitude();
+        currentLatitude = location.getLatitude();
+        currentLongitude = location.getLongitude();
+        appendTrackPoint(currentLatitude, currentLongitude);
         if (speedKmh > maxSpeedKmh) maxSpeedKmh = speedKmh;
         previous = new Location(location);
         lastAltitudeTime = now;
@@ -111,7 +121,20 @@ public class FlightService extends Service implements LocationListener {
         i.putExtra(EXTRA_CLIMB, climbRate);
         i.putExtra(EXTRA_DISTANCE, distanceMeters / 1000.0);
         i.putExtra(EXTRA_ELAPSED, running ? SystemClock.elapsedRealtime() - startElapsed : 0L);
+        i.putExtra(EXTRA_LAT, currentLatitude);
+        i.putExtra(EXTRA_LON, currentLongitude);
         sendBroadcast(i);
+    }
+
+
+    private void appendTrackPoint(double lat, double lon) {
+        android.content.SharedPreferences prefs = getSharedPreferences("flight_track", MODE_PRIVATE);
+        String old = prefs.getString("points", "");
+        String point = String.format(Locale.US, "%.6f,%.6f", lat, lon);
+        String updated = old.isEmpty() ? point : old + ";" + point;
+        int count = updated.split(";").length;
+        if (count > 12000) updated = updated.substring(updated.indexOf(";") + 1);
+        prefs.edit().putString("points", updated).apply();
     }
 
     private void stopFlight() {

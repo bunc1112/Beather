@@ -9,7 +9,8 @@ Android application starter for powered paragliding (paramotor), supporting foot
 - Flight type selection: foot-launch / trike.
 - Local flight log stored on the device.
 - Metric units.
-- No network connection required for basic GPS recording.
+- Live OpenStreetMap map with current GPS marker and recorded flight track (internet required for map tiles).
+- Flight track points are stored locally on the device while recording.
 
 ## Build
 1. Install Android Studio (current stable) and Android SDK Platform 35.
@@ -32,5 +33,5 @@ The project uses Android Gradle Plugin 8.7.3 and Java 17+ (Java 21 is also fine)
 - Speed uses GPS speed when supplied by the device; otherwise it is estimated from successive positions.
 - Distance is accumulated from GPS position fixes and can drift.
 - The log is local to the phone; reinstalling/clearing app data can erase it.
-- No offline maps, weather, airspace database, terrain clearance, collision avoidance, live tracking, or IGC/GPX export in this first build.
+- Offline maps, weather, airspace database, terrain clearance, collision avoidance, live tracking, and IGC/GPX export are not included yet.
 - Do not use this app as the sole source for navigation, airspace awareness, weather decisions, engine/flight monitoring, or emergency response. Keep using suitable dedicated aviation instruments and follow local rules.

@@ -40,3 +40,8 @@ android {
         checkReleaseBuilds false
     }
 }
+
+dependencies {
+    // OpenStreetMap map with the GPS track
+    implementation 'org.osmdroid:osmdroid-android:6.1.20'
+}
