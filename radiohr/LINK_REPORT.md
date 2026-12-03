@@ -1,13 +1,11 @@
 # Radio HR+ link check — 2026-12-03
 
-**Total: 464 working, 1 repaired, 12 removed (dead), 12 new stations.**
+**Total: 466 working, 0 repaired, 11 removed (dead), 12 new stations.**
 
-## BA: 35 ok, 0 repaired, 2 removed, 2 new from upstream
+## BA: 36 ok, 0 repaired, 1 removed, 2 new from upstream
 - removed **RADIO VITEZ**: https://radio.iti.hr/listen/radio_vitez/radio.mp3 → TimeoutError: timed out; http://radio.iti.hr/listen/radio_vitez/radio.mp3 → TimeoutError: timed out
-- removed **Radio Bet**: https://cast1.asurahosting.com/proxy/betradio/stream → HTTP 404; http://cast1.asurahosting.com/proxy/betradio/stream → HTTP 404
 
-## HR: 68 ok, 1 repaired, 2 removed, 2 new from upstream
-- repaired **Drama radio Dubrovnik**: https://listen.radioking.com/radio/626884/stream/689500 → http://listen.radioking.com/radio/626884/stream/689500
+## HR: 69 ok, 0 repaired, 2 removed, 2 new from upstream
 - removed **Radio Tvornica**: https://c8.hostingcentar.com/streams/radiotvornica?type=http&nocache=50001 → HTTP 502; http://c8.hostingcentar.com/streams/radiotvornica?type=http&nocache=50001 → HTTP 502
 - removed **GalacticFM - Progressive House & Trance**: https://a1.asurahosting.com/listen/galacticfm_-_progressive_house__trance/radio.mp3 → HTTP 404; http://a1.asurahosting.com/listen/galacticfm_-_progressive_house__trance/radio.mp3 → HTTP 404
 
