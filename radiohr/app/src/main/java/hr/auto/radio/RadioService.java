@@ -64,9 +64,12 @@ public class RadioService extends Service {
     private final StringBuilder errors = new StringBuilder();
     private final Set<String> lookedUp = new HashSet<>();
     private final Set<String> directTried = new HashSet<>();
+    /** Links opened straight away without the test connection (falls back to testing if they fail). */
+    private final Set<String> optimistic = new HashSet<>();
+    private final Set<String> retested = new HashSet<>();
     private AudioManager audio;
     private Object focusRequest; // AudioFocusRequest on API 26+
-    private MediaPlayer player;
+    private Engine player;
     private Object session; // MediaSession on API 21+
     private PowerManager.WakeLock wake;
     private WifiManager.WifiLock wifiLock;
@@ -286,6 +289,8 @@ public class RadioService extends Service {
         pausedByFocus = false;
         lookedUp.clear();
         directTried.clear();
+        optimistic.clear();
+        retested.clear();
         pendingLookup = null;
         errors.setLength(0);
         title = "";
@@ -311,7 +316,6 @@ public class RadioService extends Service {
         MediaPlayer mp = WarmPool.take(current, link, tag);
         if (mp == null) return false;
         final int my = gen;
-        player = mp;
         adoptedTag = tag[0];
         playingUrl = link[0];
         nowLink = link[0];
@@ -322,15 +326,11 @@ public class RadioService extends Service {
         candidates.remove(link[0]);
         candidates.add(0, link[0]);
         try {
-            mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
-            mp.setOnErrorListener((m, w, e) -> {
-                onPlayerFailed(my, "error " + w + "/" + e);
-                return true;
-            });
-            mp.setOnCompletionListener(m -> onPlayerFailed(my, getString(R.string.err_stream_ended)));
-            AudioFx.attach(this, mp.getAudioSessionId());
+            Engine e = Engine.adopt(this, mp, engineCallback(my, link[0], current, false));
+            player = e;
+            AudioFx.attach(this, e.sessionId());
             applyVolume();
-            mp.start();
+            e.start();
             new StationRepo(this).markWorking(current, link[0]);
             setState(PLAYING, "");
             return true;
@@ -367,34 +367,9 @@ public class RadioService extends Service {
         proxyTag = my;
         final Station s = current;
         try {
-            player = new MediaPlayer();
-            if (Build.VERSION.SDK_INT >= 21) {
-                player.setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
-            } else {
-                setStreamTypeLegacy(player);
-            }
-            player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
-            Map<String, String> h = new HashMap<>();
-            h.put("User-Agent", Net.UA);
-            player.setDataSource(this, Uri.parse(uri), h);
-            player.setOnPreparedListener(mp -> {
-                if (my != gen) return;
-                AudioFx.attach(this, mp.getAudioSessionId());
-                applyVolume();
-                mp.start();
-                everPlayed = true;
-                retries = 0;
-                if (!video) new StationRepo(this).markWorking(s, link);
-                setState(PLAYING, video ? getString(R.string.st_video) : "");
-            });
-            player.setOnErrorListener((mp, what, extra) -> {
-                onPlayerFailed(my, "error " + what + "/" + extra);
-                return true;
-            });
-            player.setOnCompletionListener(mp -> onPlayerFailed(my, getString(R.string.err_stream_ended)));
-            player.prepareAsync();
+            // the direct retry ("relay could not help") keeps the system player, as before
+            boolean system = directTried.contains(link) || video;
+            player = Engine.open(this, uri, hls, system, engineCallback(my, link, s, video));
             long t = Math.max(8, Prefs.get(this).timeoutSec()) * 1000L;
             main.postDelayed(() -> {
                 if (my == gen && !everPlayed && link.equals(playingUrl) && state == LOADING) {
@@ -406,9 +381,31 @@ public class RadioService extends Service {
         }
     }
 
-    @SuppressWarnings("deprecation")
-    private static void setStreamTypeLegacy(MediaPlayer p) {
-        p.setAudioStreamType(AudioManager.STREAM_MUSIC);
+    private Engine.Callback engineCallback(final int my, final String link, final Station s, final boolean video) {
+        return new Engine.Callback() {
+            @Override
+            public void onReady(Engine e) {
+                if (my != gen || e != player) return;
+                AudioFx.attach(RadioService.this, e.sessionId());
+                applyVolume();
+                e.start();
+                if (everPlayed) return;
+                everPlayed = true;
+                retries = 0;
+                if (!video) new StationRepo(RadioService.this).markWorking(s, link);
+                setState(PLAYING, video ? getString(R.string.st_video) : "");
+            }
+
+            @Override
+            public void onError(Engine e, String why) {
+                if (e == player) onPlayerFailed(my, why);
+            }
+
+            @Override
+            public void onEnded(Engine e) {
+                if (e == player) onPlayerFailed(my, getString(R.string.err_stream_ended));
+            }
+        };
     }
 
     private void onPlayerFailed(int my, String why) {
@@ -424,6 +421,12 @@ public class RadioService extends Service {
             setState(LOADING, getString(R.string.st_waiting_net));
             main.removeCallbacks(retryRunnable);
             main.postDelayed(retryRunnable, 15000);
+            return;
+        }
+        if (!played && link != null && optimistic.contains(link) && retested.add(link)
+                && !why.equals(getString(R.string.err_too_slow))) {
+            // Opened without testing and it did not play: test it properly now (playlist, HLS, page, ...).
+            tryNextLink();
             return;
         }
         if (played) {
@@ -513,6 +516,16 @@ public class RadioService extends Service {
                     if (my == gen) setState(LOADING, shown == 1 ? getString(R.string.st_connecting)
                             : getString(R.string.st_backup, shown, candidates.size()));
                 });
+                if (!optimistic.contains(link) && looksDirect(link)) {
+                    // Most links are the audio stream itself: open it at once (one connection, like a
+                    // browser) instead of testing it first and then connecting a second time.
+                    optimistic.add(link);
+                    final String go = link;
+                    main.post(() -> {
+                        if (my == gen) openStream(go, false);
+                    });
+                    return;
+                }
                 StreamResolver.Result r = StreamResolver.probe(link);
                 if (my != gen) return;
                 synchronized (candidates) {
@@ -581,6 +594,21 @@ public class RadioService extends Service {
         }, "probe").start();
     }
 
+    /** A link that is probably the audio itself, not a playlist, HLS or web page. */
+    static boolean looksDirect(String link) {
+        if (link == null || link.endsWith("#video")) return false;
+        String path;
+        try {
+            path = new java.net.URL(link).getPath().toLowerCase(java.util.Locale.ROOT);
+        } catch (Exception e) {
+            return false;
+        }
+        for (String ext : new String[]{".pls", ".m3u", ".m3u8", ".asx", ".xspf", ".html", ".htm", ".json", ".xml", ".php"}) {
+            if (path.endsWith(ext)) return false;
+        }
+        return true;
+    }
+
     private void addServerLinks(String link, int at, int my) {
         String key;
         try {
@@ -630,16 +658,9 @@ public class RadioService extends Service {
     private void releasePlayer() {
         if (viaProxy) StreamProxy.get().closeSession(proxyTag);
         if (player != null) {
-            MediaPlayer p = player;
+            Engine p = player;
             player = null;
-            try {
-                p.reset();
-            } catch (Exception ignored) {
-            }
-            try {
-                p.release();
-            } catch (Exception ignored) {
-            }
+            p.release();
         }
         if (wake != null && wake.isHeld()) wake.release();
         if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
@@ -669,10 +690,7 @@ public class RadioService extends Service {
         int b = p.balance();
         float l = base * (b > 0 ? 1f - b / 100f : 1f);
         float r = base * (b < 0 ? 1f + b / 100f : 1f);
-        try {
-            player.setVolume(l, r);
-        } catch (Exception ignored) {
-        }
+        player.setVolume(l, r);
     }
 
     private final AudioManager.OnAudioFocusChangeListener focus = change -> {

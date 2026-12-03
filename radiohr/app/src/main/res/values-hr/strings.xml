@@ -168,6 +168,8 @@
     <string name="s_retries">Broj ponovnih spajanja (kad je gornje isključeno)</string>
     <string name="s_timeout">Vrijeme čekanja veze</string>
     <string name="s_proxy">Ugrađeni prijenos streama (preporučeno)</string>
+    <string name="s_fast">Brzo pokretanje postaja</string>
+    <string name="s_fast_sum">Postaje krenu za manje od sekunde. Isključite za sistemski player ako neka postaja loše svira (koristi se i kad balans zvučnika nije na sredini).</string>
     <string name="s_proxy_sum">Popravlja HTTPS na starom Androidu, Shoutcast servere i prikazuje nazive pjesama. Isključite samo ako neka postaja loše svira.</string>
     <string name="s_lenient">Prihvati neispravne certifikate za streamove</string>
     <string name="s_lenient_sum">Za postaje s pokvarenim HTTPS-om. Koristi se samo za zvuk radija.</string>

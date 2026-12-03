@@ -35,7 +35,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 keeps only the parts of ExoPlayer we use (APK stays small, no multidex on old Android)
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (keystoreFile != null) signingConfigs.getByName("release")
             else signingConfigs.getByName("debug")
         }
@@ -52,4 +54,10 @@ android {
         abortOnError = false
         checkReleaseBuilds = false
     }
+}
+
+dependencies {
+    // ExoPlayer for quick station start on Android 5+. 1.4.1 is the last line that still
+    // builds with minSdk 16; it is only used behind an API 21 check (see Engine.java).
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
 }

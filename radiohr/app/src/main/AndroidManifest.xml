@@ -21,6 +21,9 @@
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
+    <!-- ExoPlayer is only used on Android 5+ (checked in Engine.java); older head units keep MediaPlayer. -->
+    <uses-sdk tools:overrideLibrary="androidx.media3.exoplayer, androidx.media3.common, androidx.media3.datasource, androidx.media3.extractor, androidx.media3.decoder, androidx.media3.container, androidx.media3.database, androidx.annotation.experimental" />
+
     <application
         android:name=".App"
         android:allowBackup="true"

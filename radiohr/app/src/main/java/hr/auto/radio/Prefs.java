@@ -59,6 +59,8 @@ final class Prefs {
     int retries() { return i("retries", 5); }
     int timeoutSec() { return i("timeout", 20); }
     boolean useProxy() { return b("proxy", true); }
+    /** ExoPlayer on Android 5+: starts streams after ~0.7 s instead of several seconds. */
+    boolean fastEngine() { return b("fast_engine", true); }
     boolean lenientTls() { return b("lenient_tls", false); }
     boolean allowVideo() { return b("allow_video", true); }
     boolean warm() { return b("warm", true); }

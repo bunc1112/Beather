@@ -168,6 +168,8 @@
     <string name="s_retries">Reconnect attempts (when the above is off)</string>
     <string name="s_timeout">Connection timeout</string>
     <string name="s_proxy">Built-in stream relay (recommended)</string>
+    <string name="s_fast">Fast start player</string>
+    <string name="s_fast_sum">Stations start in under a second. Turn off to use the system player if a station plays badly (also used when speaker balance is not centred).</string>
     <string name="s_proxy_sum">Fixes HTTPS on old Android, Shoutcast servers and shows song titles. Turn off only if a station plays badly.</string>
     <string name="s_lenient">Accept invalid certificates for streams</string>
     <string name="s_lenient_sum">For stations with broken HTTPS. Only radio audio uses this.</string>

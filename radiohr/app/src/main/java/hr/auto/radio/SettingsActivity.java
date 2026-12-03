@@ -90,6 +90,7 @@ public class SettingsActivity extends Activity {
         intChoice(R.string.s_retries, "retries", new int[]{2, 3, 5, 10, 20}, prefs.retries(), "%d×", null);
         intChoice(R.string.s_timeout, "timeout", new int[]{10, 15, 20, 30, 45, 60}, prefs.timeoutSec(), "%d s", null);
         toggle(R.string.s_proxy, R.string.s_proxy_sum, "proxy", true, null);
+        if (android.os.Build.VERSION.SDK_INT >= 21) toggle(R.string.s_fast, R.string.s_fast_sum, "fast_engine", true, null);
         toggle(R.string.s_lenient, R.string.s_lenient_sum, "lenient_tls", false, null);
         toggle(R.string.s_video, R.string.s_video_sum, "allow_video", true, null);
         toggle(R.string.s_warm, R.string.s_warm_sum, "warm", true, v -> {

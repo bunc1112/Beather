@@ -162,7 +162,27 @@ final class StreamProxy {
                 return;
             }
             String ct = up.header("content-type");
-            if (ct.length() == 0 || ct.startsWith("text/html")) ct = mimeFor(target);
+            // Not audio (playlist, HLS, web page): fail at once so the app tests the link and finds the
+            // real stream, instead of the player waiting for audio that never comes.
+            String lc = ct.toLowerCase(Locale.ROOT);
+            java.io.PushbackInputStream body = new java.io.PushbackInputStream(up.body, 64);
+            boolean notAudio = lc.contains("mpegurl") || lc.contains("scpls") || lc.contains("xml") || lc.contains("json")
+                    || lc.contains("ms-asf") || lc.contains("xspf");
+            if (!notAudio && (lc.length() == 0 || lc.startsWith("text/"))) {
+                byte[] head = new byte[64];
+                int n = body.read(head, 0, head.length);
+                if (n > 0) {
+                    String start = new String(head, 0, n, "ISO-8859-1").trim().toLowerCase(Locale.ROOT);
+                    notAudio = start.startsWith("<") || start.startsWith("[playlist]") || start.startsWith("#extm3u")
+                            || start.startsWith("http://") || start.startsWith("https://") || start.startsWith("{");
+                    body.unread(head, 0, n);
+                }
+            }
+            if (notAudio) {
+                out.write("HTTP/1.1 415 Not Audio\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes("ISO-8859-1"));
+                return;
+            }
+            if (ct.length() == 0 || lc.startsWith("text/")) ct = mimeFor(target);
             int metaint = 0;
             try {
                 metaint = Integer.parseInt(up.header("icy-metaint").trim());
@@ -173,7 +193,7 @@ final class StreamProxy {
             out.flush();
             if (head) return;
             up.socket.setSoTimeout(timeout);
-            pump(up.body, out, metaint, session == null ? -1 : session);
+            pump(body, out, metaint, session == null ? -1 : session);
         } catch (Exception ignored) {
             // player closed the connection or the station dropped: the service handles retries
         } finally {
