@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('radio', {
   stations: () => ipcRenderer.invoke('stations'),
+  refreshStations: () => ipcRenderer.invoke('refresh-stations'),
   wrap: (url, tag) => ipcRenderer.invoke('wrap', url, tag),
   stop: () => ipcRenderer.invoke('stop'),
   version: () => ipcRenderer.invoke('version'),

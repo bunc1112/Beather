@@ -14,6 +14,9 @@ const T = HR ? {
   onTop: 'Uvijek iznad drugih prozora', logos: 'Prikaži logotipe', close: 'Zatvori', verified: 'provjereno',
   keys: 'Tipke: razmaknica = sviraj/stani, ← → = prethodna/sljedeća, ↑ ↓ = glasnoća, Ctrl+F = traži. Radi i s medijskim tipkama tipkovnice.',
   play: 'Sviraj', stop: 'Stani', prev: 'Prethodna', next: 'Sljedeća', favT: 'Omiljena', minutes: 'min',
+  refresh: 'Osvježi popis postaja', refreshed: (n) => `Popis postaja osvježen (${n} postaja)`,
+  refreshFail: 'Nema veze s internetom – koristim spremljeni popis', listFrom: 'Popis postaja',
+  online: 'osvježen', builtIn: 'ugrađen u aplikaciju',
 } : {
   fav: '★ Favourites', HR: 'Croatia', SI: 'Slovenia', BA: 'Bosnia', RS: 'Serbia', ME: 'Montenegro', HU: 'Hungary',
   search: 'Search…', noFav: 'No favourites yet. Click the star next to a station.', none: 'No stations.',
@@ -24,6 +27,9 @@ const T = HR ? {
   onTop: 'Always on top', logos: 'Show logos', close: 'Close', verified: 'verified',
   keys: 'Keys: Space = play/stop, ← → = previous/next, ↑ ↓ = volume, Ctrl+F = search. Keyboard media keys work too.',
   play: 'Play', stop: 'Stop', prev: 'Previous', next: 'Next', favT: 'Favourite', minutes: 'min',
+  refresh: 'Refresh station list', refreshed: (n) => `Station list refreshed (${n} stations)`,
+  refreshFail: 'No internet – using the saved list', listFrom: 'Station list',
+  online: 'updated', builtIn: 'built into the app',
 };
 
 // ------------------------------------------------------------------ settings
@@ -492,21 +498,68 @@ function setupSettings() {
   $('settingsBtn').onclick = () => $('settings').classList.remove('hidden');
   $('settingsBtn').title = T.settings;
   $('sleepBtn').title = T.sleep;
-  window.radio.version().then((v) => {
-    $('about').textContent = `Radio HR+ ${v} · ${all.length} ${HR ? 'postaja' : 'stations'}`;
-  });
+  updateAbout();
   if (store.get('onTop', false)) window.radio.onTop(true);
+}
+
+// ------------------------------------------------------------------ station list refresh
+
+function setData(d) {
+  data = d;
+  all = [];
+  for (const cc of COUNTRIES) {
+    for (const s of data.countries[cc] || []) all.push({ ...s, cc, key: cc + ':' + s.id });
+  }
+  // the playing station keeps playing; pick up its new data (links) if it is still listed
+  if (current) current = all.find((s) => s.key === current.key) || current;
+  if (playlist.length) playlist = playlist.map((p) => all.find((s) => s.key === p.key) || p);
+  updateAbout();
+}
+
+function updateAbout() {
+  window.radio.version().then((v) => {
+    const when = data.updated ? new Date(data.updated).toLocaleString() : '';
+    $('about').textContent = `Radio HR+ ${v} · ${all.length} ${HR ? 'postaja' : 'stations'} · ${T.listFrom}: `
+      + (data.source === 'online' ? `${T.online} ${when}` : T.builtIn);
+  });
+}
+
+function toast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3500);
+}
+
+let refreshing = false;
+
+async function refreshStations(manual) {
+  if (refreshing) return;
+  refreshing = true;
+  $('refreshBtn').classList.add('busy');
+  try {
+    const r = await window.radio.refreshStations();
+    if (r.ok) {
+      const q = $('search').value;
+      const scroll = $('list').scrollTop;
+      setData(r.data);
+      $('search').value = q;
+      renderList();
+      $('list').scrollTop = scroll;
+      if (manual) toast(T.refreshed(all.length));
+    } else if (manual) toast(T.refreshFail);
+  } finally {
+    refreshing = false;
+    $('refreshBtn').classList.remove('busy');
+  }
 }
 
 // ------------------------------------------------------------------ start
 
 async function init() {
   applyTheme();
-  data = await window.radio.stations();
-  all = [];
-  for (const cc of COUNTRIES) {
-    for (const s of data.countries[cc] || []) all.push({ ...s, cc, key: cc + ':' + s.id });
-  }
+  setData(await window.radio.stations());
   if (tab !== 'FAV' && !COUNTRIES.includes(tab)) tab = 'HR';
   $('tabs').addEventListener('wheel', (e) => {
     if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { $('tabs').scrollLeft += e.deltaY; e.preventDefault(); }
@@ -526,6 +579,8 @@ async function init() {
     store.set('volume', Number(vol.value));
     media.volume = vol.value / 100;
   };
+  $('refreshBtn').title = T.refresh;
+  $('refreshBtn').onclick = () => refreshStations(true);
   setupSettings();
   renderTabs();
   renderList();
@@ -539,6 +594,8 @@ async function init() {
     else setStatus('idle', '');
   }
   updatePlayer();
+  // fetch the newest checked links in the background; the list on screen updates when they arrive
+  refreshStations(false);
 }
 
 document.addEventListener('keydown', (e) => {
