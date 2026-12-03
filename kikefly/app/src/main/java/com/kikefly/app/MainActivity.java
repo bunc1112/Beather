@@ -176,9 +176,8 @@ public class MainActivity extends Activity {
             currentMarker.setEnabled(true);
         }
         if (flightLine != null) {
-            java.util.List<GeoPoint> points = flightLine.getPoints();
-            if (points.isEmpty() || points.get(points.size() - 1).distanceTo(point) > 2) points.add(point);
-            flightLine.setPoints(points);
+            java.util.List<GeoPoint> points = flightLine.getActualPoints();
+            if (points.isEmpty() || points.get(points.size() - 1).distanceToAsDouble(point) > 2) flightLine.addPoint(point);
         }
         if (center || !hasCenteredOnGps) {
             mapView.getController().animateTo(point);
