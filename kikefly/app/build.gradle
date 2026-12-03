@@ -1,0 +1,42 @@
+plugins { id 'com.android.application' }
+
+// CI run number = versionCode, so every GitHub build installs as an update of the previous one.
+def buildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+def keystorePath = System.getenv('KEYSTORE_FILE')
+def keystore = keystorePath ? file(keystorePath) : null
+
+android {
+    namespace 'com.kikefly.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.kikefly.app'
+        minSdk 26
+        targetSdk 35
+        versionCode buildNumber
+        versionName "1.0.$buildNumber"
+    }
+    signingConfigs {
+        if (keystore != null && keystore.exists()) {
+            release {
+                storeFile keystore
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS') ?: 'beather'
+                keyPassword System.getenv('KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig (keystore != null && keystore.exists()) ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}

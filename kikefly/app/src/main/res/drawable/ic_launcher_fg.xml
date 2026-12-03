@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paraglider wing over a pilot with a propeller cage, in the app's orange. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- wing -->
+    <path android:fillColor="#F5A623"
+        android:pathData="M28,46 Q54,22 80,46 L76,49 Q54,32 32,49 Z" />
+    <!-- lines -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="1.2" android:strokeAlpha="0.7"
+        android:pathData="M31,48 L52,66 M40,41 L53,66 M54,36 L54,66 M68,41 L55,66 M77,48 L56,66" />
+    <!-- propeller cage -->
+    <path android:strokeColor="#F5A623" android:strokeWidth="2.5" android:fillColor="#00000000"
+        android:pathData="M54,62 m-11,0 a11,11 0,1 1,22 0 a11,11 0,1 1,-22 0" />
+    <!-- pilot -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,60 m-3,0 a3,3 0,1 1,6 0 a3,3 0,1 1,-6 0 M51,64 L57,64 L56,73 L52,73 Z" />
+</vector>
