@@ -1,0 +1,118 @@
+name: Build Radio HR+ APK
+
+on:
+  push:
+    paths:
+      - "radiohr/**"
+      - ".github/workflows/radiohr.yml"
+  workflow_dispatch:
+  schedule:
+    # every Monday: re-test all stream links and publish a fresh build
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: radiohr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test every stream link and repair the station lists
+        working-directory: radiohr
+        run: python3 tools/check_links.py --write
+
+      - name: Save repaired lists back to the branch
+        working-directory: radiohr
+        run: |
+          if [ -n "$(git status --porcelain -- app/src/main/assets LINK_REPORT.md)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add app/src/main/assets LINK_REPORT.md
+            git commit -m "Radio HR+: re-checked stream links [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}" || echo "::warning::Could not push the repaired lists (the APK still contains them)"
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Load signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No KEYSTORE_BASE64 secret – APK is signed with a temporary key"
+          fi
+
+      - name: Build APK
+        working-directory: radiohr
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/*.apk ../RadioHR.apk
+
+      - name: Check Android version compatibility (lint)
+        working-directory: radiohr
+        continue-on-error: true
+        run: |
+          ./gradlew lintRelease --no-daemon > /dev/null 2>&1 || true
+          python3 - <<'PY' > ../lint.md
+          import glob, xml.etree.ElementTree as ET
+          files = glob.glob("app/build/reports/lint-results-release.xml") + glob.glob("app/build/intermediates/lint_intermediate_text_report/**/*.xml", recursive=True)
+          out = []
+          for f in files[:1]:
+              for i in ET.parse(f).getroot().iter("issue"):
+                  if i.get("severity") in ("Error", "Fatal") or i.get("id") in ("NewApi", "InlinedApi"):
+                      loc = i.find("location")
+                      where = (loc.get("file", "").split("/java/")[-1] + ":" + loc.get("line", "")) if loc is not None else ""
+                      out.append(f"- {i.get('id')} {where}: {i.get('message')}")
+          print("### Lint (errors and API-level issues)")
+          print("\n".join(out[:40]) if out else "No problems found.")
+          PY
+          cat ../lint.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RadioHR-apk
+          path: |
+            RadioHR.apk
+            radiohr/LINK_REPORT.md
+
+      - name: Release notes
+        run: |
+          {
+            echo "Download **RadioHR.apk** below and open it on the phone / car radio to install (Android 4.1 or newer)."
+            echo
+            echo "If an older Radio HR+ is installed with a different signature, uninstall it first."
+            echo
+            head -c 55000 radiohr/LINK_REPORT.md
+            echo
+            [ -f lint.md ] && cat lint.md
+          } > notes.md
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: radiohr-v2.0.${{ github.run_number }}
+          name: Radio HR+ 2.0.${{ github.run_number }}
+          body_path: notes.md
+          files: RadioHR.apk
+          target_commitish: ${{ github.sha }}
+          make_latest: false

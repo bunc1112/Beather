@@ -3,6 +3,9 @@ name: Build Beather APK
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "radiohr/**"
+      - ".github/workflows/radiohr.yml"
   workflow_dispatch:
 
 permissions:
