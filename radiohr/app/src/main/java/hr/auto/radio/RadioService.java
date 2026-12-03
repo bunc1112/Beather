@@ -352,6 +352,7 @@ public class RadioService extends Service {
         return p.ok() ? p.wrap(clean, tag) : clean;
     }
 
+    @android.annotation.TargetApi(21)
     private void openStream(final String link, boolean hls) {
         final int my = gen;
         releasePlayer();
@@ -619,6 +620,7 @@ public class RadioService extends Service {
         }
     }
 
+    @android.annotation.TargetApi(24)
     private static final class StopFg24 {
         static void detach(Service s) {
             s.stopForeground(Service.STOP_FOREGROUND_DETACH);
@@ -740,6 +742,7 @@ public class RadioService extends Service {
         }
     }
 
+    @android.annotation.TargetApi(26)
     private static final class Focus26 {
         static Object build(AudioManager.OnAudioFocusChangeListener l) {
             return new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -887,6 +890,7 @@ public class RadioService extends Service {
     }
 
     /** MediaSession: steering-wheel buttons, Bluetooth (AVRCP) titles, Android Auto-style controls. */
+    @android.annotation.TargetApi(21)
     private static final class Session21 {
         static Object create(final RadioService svc) {
             MediaSession s = new MediaSession(svc, "RadioHR");

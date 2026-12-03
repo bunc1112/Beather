@@ -104,6 +104,7 @@ final class AudioFx {
         if (Build.VERSION.SDK_INT >= 19) Loud19.apply(on, l);
     }
 
+    @android.annotation.TargetApi(19)
     private static final class Loud19 {
         static void release() {
             ((LoudnessEnhancer) loud).release();

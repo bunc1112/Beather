@@ -149,6 +149,7 @@ final class WarmPool {
     }
 
     @SuppressWarnings("deprecation")
+    @android.annotation.TargetApi(21)
     private static void prepare(final String uuid, String link) {
         final Entry e = new Entry();
         e.url = link;

@@ -104,6 +104,7 @@ final class Net {
     }
 
     /** Kept in its own class so Android 4.x never loads the API 24 types. */
+    @android.annotation.TargetApi(24)
     private static final class Sni24 {
         static void set(SSLSocket s, String host) {
             SSLParameters p = s.getSSLParameters();
