@@ -2,322 +2,509 @@ package com.kikefly.app;
 
 import android.Manifest;
 import android.app.Activity;
-import android.content.BroadcastReceiver;
-import android.content.Context;
+import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Spinner;
-import android.widget.ArrayAdapter;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import org.osmdroid.config.Configuration;
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
-import org.osmdroid.util.GeoPoint;
-import org.osmdroid.views.MapView;
-import org.osmdroid.views.overlay.Marker;
-import org.osmdroid.views.overlay.Polyline;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Locale;
-import java.util.Map;
 
 public class MainActivity extends Activity {
-    private static final int REQUEST_LOCATION = 41;
-    private TextView speed, altitude, climb, distance, timer, status, history;
-    private Button startButton, stopButton;
-    private Spinner typeSpinner;
-    private boolean receiverRegistered;
-    private MapView mapView;
-    private Marker currentMarker;
-    private Polyline flightLine;
-    private boolean hasCenteredOnGps;
+    private static final int REQ_LOCATION = 41;
 
-    private final BroadcastReceiver updates = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) {
-            if (!FlightService.ACTION_UPDATE.equals(intent.getAction())) return;
-            boolean active = intent.getBooleanExtra(FlightService.EXTRA_ACTIVE, false);
-            speed.setText(String.format(Locale.getDefault(), "%.0f", intent.getFloatExtra(FlightService.EXTRA_SPEED, 0)));
-            altitude.setText(String.format(Locale.getDefault(), "%.0f", intent.getDoubleExtra(FlightService.EXTRA_ALT, 0)));
-            climb.setText(String.format(Locale.getDefault(), "%+.1f", intent.getDoubleExtra(FlightService.EXTRA_CLIMB, 0)));
-            distance.setText(String.format(Locale.getDefault(), "%.2f", intent.getDoubleExtra(FlightService.EXTRA_DISTANCE, 0)));
-            timer.setText(formatTime(intent.getLongExtra(FlightService.EXTRA_ELAPSED, 0)));
-            status.setText(active ? "GPS LET AKTIVAN" : "LET ZAUSTAVLJEN");
-            startButton.setEnabled(!active);
-            stopButton.setEnabled(active);
-            double lat = intent.getDoubleExtra(FlightService.EXTRA_LAT, 0);
-            double lon = intent.getDoubleExtra(FlightService.EXTRA_LON, 0);
-            if (lat != 0 || lon != 0) updateFlightMap(lat, lon, false);
-            if (!active) refreshHistory();
-        }
-    };
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private FrameLayout content;
+    private final TextView[] tabs = new TextView[4];
+    private int tab;
+    private View flyPage;
+    MapPage mapPage;
+    private LogPage logPage;
+    private SettingsPage settingsPage;
+    private Runnable afterPermission;
 
-    @Override public void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        Configuration.getInstance().load(this, getPreferences(MODE_PRIVATE));
-        Configuration.getInstance().setUserAgentValue(getPackageName());
-        buildUi();
-        refreshHistory();
-        loadSavedTrack();
+    // instrument views
+    private TextView modeChip, gpsInfo, clockInfo, alarmBanner;
+    private TextView vSpeed, vAlt, vAltLabel, vVario, vAgl, vTrack, vTrackSub, vWind, vWindSub, vGlide, vHome, vHomeSub,
+            vTime, vDist, vFuel, vFuelSub, vSunset, vSunsetSub, vTarget, vTargetSub, uSpeed, uAlt, uAgl, uDist;
+    private View fuelCard, targetCard;
+    private ArrowView windArrow, homeArrow, targetArrow;
+    private VarioBar varioBar;
+    private Button mainButton, secondButton;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        Configuration.getInstance().load(this, getSharedPreferences("osmdroid", MODE_PRIVATE));
+        Configuration.getInstance().setUserAgentValue("KikeFly/" + BuildConfig.VERSION_NAME + " (" + getPackageName() + ")");
+        getWindow().getDecorView().setBackgroundColor(Ui.BG);
+
+        LinearLayout root = Ui.vbox(this);
+        root.setFitsSystemWindows(true); // Android 15: stay clear of status and navigation bars
+        root.setBackgroundColor(Ui.BG);
+        content = new FrameLayout(this);
+        root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(tabBar(), new LinearLayout.LayoutParams(-1, Ui.dp(this, 60)));
+        setContentView(root);
+
+        flyPage = buildFlyPage();
+        mapPage = new MapPage(this);
+        logPage = new LogPage(this);
+        settingsPage = new SettingsPage(this);
+        content.addView(flyPage);
+        content.addView(mapPage.view);
+        content.addView(logPage.view);
+        content.addView(settingsPage.view);
+        selectTab(0);
     }
 
-    private void buildUi() {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Color.rgb(16, 24, 32));
-        scroll.setFitsSystemWindows(true);
-        getWindow().getDecorView().setBackgroundColor(Color.rgb(16, 24, 32));
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(24), dp(20), dp(24));
-        scroll.addView(root);
+    // ------------------------------------------------------------------ tabs
 
-        TextView brand = text("KikeFly", 30, Color.WHITE, true);
-        root.addView(brand);
-        TextView subtitle = text("PARAMOTOR FLIGHT INSTRUMENT", 12, Color.rgb(245, 166, 35), true);
-        root.addView(subtitle);
-        status = text("GPS SPREMAN", 13, Color.rgb(120, 210, 150), true);
-        status.setPadding(0, dp(18), 0, dp(14));
-        root.addView(status);
-
-        LinearLayout grid1 = row();
-        grid1.addView(metricCard("BRZINA", "0", "km/h", 1));
-        grid1.addView(metricCard("VISINA", "0", "m", 1));
-        root.addView(grid1);
-        LinearLayout grid2 = row();
-        grid2.addView(metricCard("VARIO", "0.0", "m/s", 1));
-        grid2.addView(metricCard("UDALJENOST", "0.00", "km", 1));
-        root.addView(grid2);
-
-        TextView mapTitle = text("GPS KARTA LETA", 18, Color.WHITE, true);
-        mapTitle.setPadding(0, dp(22), 0, dp(8));
-        root.addView(mapTitle);
-        mapView = new MapView(this);
-        mapView.setTileSource(TileSourceFactory.MAPNIK);
-        mapView.setMultiTouchControls(true);
-        mapView.getController().setZoom(10.0);
-        mapView.getController().setCenter(new GeoPoint(45.8150, 15.9819));
-        mapView.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(270)));
-        mapView.setOnTouchListener((v, ev) -> {
-            v.getParent().requestDisallowInterceptTouchEvent(ev.getAction() != android.view.MotionEvent.ACTION_UP
-                    && ev.getAction() != android.view.MotionEvent.ACTION_CANCEL);
-            return false;
-        });
-        root.addView(mapView);
-        TextView mapHint = text("Karta: © OpenStreetMap contributors. Za prikaz karte potrebna je internetska veza; GPS zapis putanje sprema se na uređaj.", 11, Color.LTGRAY, false);
-        mapHint.setPadding(0, dp(6), 0, dp(4));
-        root.addView(mapHint);
-
-        TextView elapsedLabel = text("TRAJANJE LETA", 12, Color.LTGRAY, true);
-        elapsedLabel.setPadding(0, dp(20), 0, dp(4));
-        root.addView(elapsedLabel);
-        timer = text("00:00:00", 34, Color.WHITE, true);
-        root.addView(timer);
-
-        TextView typeLabel = text("VRSTA PARAMOTORA", 12, Color.LTGRAY, true);
-        typeLabel.setPadding(0, dp(20), 0, dp(6));
-        root.addView(typeLabel);
-        typeSpinner = new Spinner(this);
-        String[] types = {"Paramotor na leđima (foot launch)", "Paramotor s kotačima (trike)"};
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, types);
-        typeSpinner.setAdapter(adapter);
-        root.addView(typeSpinner);
-
-        startButton = new Button(this);
-        startButton.setText("ZAPOČNI LET");
-        startButton.setTextColor(Color.BLACK);
-        startButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(245, 166, 35)));
-        startButton.setOnClickListener(v -> requestAndStart());
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, dp(58));
-        bp.topMargin = dp(18);
-        root.addView(startButton, bp);
-
-        stopButton = new Button(this);
-        stopButton.setText("ZAVRŠI LET I SPREMI");
-        stopButton.setEnabled(false);
-        stopButton.setOnClickListener(v -> stopFlight());
-        root.addView(stopButton, new LinearLayout.LayoutParams(-1, dp(54)));
-
-        TextView safety = text("NAPOMENA: KikeFly je pomoćni GPS zapisivač. Ne koristi ga kao jedini navigacijski ili sigurnosni instrument. GPS visina i vario mogu odstupati.", 12, Color.LTGRAY, false);
-        safety.setPadding(0, dp(18), 0, dp(18));
-        root.addView(safety);
-
-        TextView histTitle = text("DNEVNIK LETOVA", 18, Color.WHITE, true);
-        root.addView(histTitle);
-        history = text("Još nema spremljenih letova.", 13, Color.LTGRAY, false);
-        history.setPadding(0, dp(8), 0, 0);
-        root.addView(history);
-        setContentView(scroll);
-        flightLine = new Polyline(mapView);
-        flightLine.setWidth(dp(4));
-        flightLine.setColor(Color.rgb(245, 166, 35));
-        mapView.getOverlays().add(flightLine);
-        currentMarker = new Marker(mapView);
-        currentMarker.setTitle("Trenutna GPS pozicija");
-        currentMarker.setEnabled(false);
-        mapView.getOverlays().add(currentMarker);
+    private View tabBar() {
+        LinearLayout bar = Ui.hbox(this);
+        bar.setBackgroundColor(Ui.CARD);
+        String[] names = {"LET", "KARTA", "DNEVNIK", "POSTAVKE"};
+        for (int i = 0; i < 4; i++) {
+            TextView t = Ui.text(this, names[i], 14, Ui.MUTED, true);
+            t.setGravity(Gravity.CENTER);
+            final int idx = i;
+            t.setOnClickListener(v -> selectTab(idx));
+            bar.addView(t, new LinearLayout.LayoutParams(0, -1, 1));
+            tabs[i] = t;
+        }
+        return bar;
     }
 
-    private void updateFlightMap(double lat, double lon, boolean center) {
-        if (mapView == null || (lat == 0 && lon == 0)) return;
-        GeoPoint point = new GeoPoint(lat, lon);
-        if (currentMarker != null) {
-            currentMarker.setPosition(point);
-            currentMarker.setEnabled(true);
+    void selectTab(int i) {
+        tab = i;
+        for (int k = 0; k < 4; k++) {
+            tabs[k].setTextColor(k == i ? Ui.ORANGE : Ui.MUTED);
+            content.getChildAt(k).setVisibility(k == i ? View.VISIBLE : View.GONE);
         }
-        if (flightLine != null) {
-            java.util.List<GeoPoint> points = flightLine.getActualPoints();
-            if (points.isEmpty() || points.get(points.size() - 1).distanceToAsDouble(point) > 2) flightLine.addPoint(point);
-        }
-        if (center || !hasCenteredOnGps) {
-            mapView.getController().animateTo(point);
-            if (mapView.getZoomLevelDouble() < 14) mapView.getController().setZoom(14.0);
-            hasCenteredOnGps = true;
-        }
-        mapView.invalidate();
+        if (i == 2) logPage.refresh();
+        if (i == 3) settingsPage.refresh();
+        if (i == 1) mapPage.onShown();
     }
 
-    private void loadSavedTrack() {
-        if (mapView == null) return;
-        String saved = getSharedPreferences("flight_track", MODE_PRIVATE).getString("points", "");
-        if (saved.isEmpty()) return;
-        flightLine.setPoints(new java.util.ArrayList<GeoPoint>());
-        String[] entries = saved.split(";");
-        GeoPoint last = null;
-        for (String entry : entries) {
-            try {
-                String[] pair = entry.split(",");
-                GeoPoint point = new GeoPoint(Double.parseDouble(pair[0]), Double.parseDouble(pair[1]));
-                if (flightLine != null) flightLine.addPoint(point);
-                last = point;
-            } catch (Exception ignored) { }
-        }
-        if (last != null) {
-            currentMarker.setPosition(last);
-            currentMarker.setEnabled(true);
-            mapView.getController().setCenter(last);
-            mapView.getController().setZoom(14.0);
-            hasCenteredOnGps = true;
-        }
-        mapView.invalidate();
+    // ------------------------------------------------------------------ flight page
+
+    private View buildFlyPage() {
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        LinearLayout root = Ui.vbox(this);
+        int pad = Ui.dp(this, 10);
+        root.setPadding(pad, pad, pad, pad);
+        sv.addView(root);
+
+        LinearLayout top = Ui.hbox(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        modeChip = Ui.text(this, "ISKLJUČEN", 13, Ui.BG, true);
+        modeChip.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+        modeChip.setBackground(Ui.round(this, Ui.MUTED, 12));
+        top.addView(modeChip);
+        gpsInfo = Ui.text(this, "", 13, Ui.MUTED, false);
+        gpsInfo.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        top.addView(gpsInfo, new LinearLayout.LayoutParams(0, -2, 1));
+        clockInfo = Ui.text(this, "", 13, Ui.MUTED, true);
+        top.addView(clockInfo);
+        root.addView(top);
+
+        alarmBanner = Ui.text(this, "", 18, Ui.WHITE, true);
+        alarmBanner.setGravity(Gravity.CENTER);
+        alarmBanner.setBackground(Ui.round(this, Ui.RED, 10));
+        alarmBanner.setPadding(pad, pad, pad, pad);
+        alarmBanner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, -2);
+        ap.topMargin = pad;
+        root.addView(alarmBanner, ap);
+
+        // row 1: speed | altitude
+        LinearLayout r1 = row(root);
+        View cSpeed = card(r1, "BRZINA");
+        vSpeed = big(cSpeed);
+        uSpeed = unit(cSpeed, "km/h");
+        View cAlt = card(r1, "VISINA");
+        vAltLabel = (TextView) ((LinearLayout) cAlt).getChildAt(0);
+        vAlt = big(cAlt);
+        uAlt = unit(cAlt, "m");
+
+        // row 2: vario (wide, with bar)
+        LinearLayout r2 = row(root);
+        View cVario = card(r2, "VARIO");
+        LinearLayout vrow = Ui.hbox(this);
+        vrow.setGravity(Gravity.CENTER_VERTICAL);
+        vVario = Ui.text(this, "+0.0", 44, Ui.WHITE, true);
+        vrow.addView(vVario, new LinearLayout.LayoutParams(0, -2, 1));
+        varioBar = new VarioBar(this);
+        vrow.addView(varioBar, new LinearLayout.LayoutParams(Ui.dp(this, 120), Ui.dp(this, 52)));
+        ((LinearLayout) cVario).addView(vrow);
+        unit(cVario, "m/s");
+        View cAgl = card(r2, "IZNAD STARTA");
+        vAgl = big(cAgl);
+        uAgl = unit(cAgl, "m");
+        ((LinearLayout.LayoutParams) cVario.getLayoutParams()).weight = 1.6f;
+
+        // row 3: track | wind
+        LinearLayout r3 = row(root);
+        View cTrack = card(r3, "KURS");
+        vTrack = big(cTrack);
+        vTrackSub = unit(cTrack, "");
+        View cWind = card(r3, "VJETAR");
+        LinearLayout wrow = Ui.hbox(this);
+        wrow.setGravity(Gravity.CENTER_VERTICAL);
+        vWind = Ui.text(this, "–", 30, Ui.WHITE, true);
+        wrow.addView(vWind, new LinearLayout.LayoutParams(0, -2, 1));
+        windArrow = new ArrowView(this, 0xFF6EC6FF);
+        wrow.addView(windArrow, new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
+        ((LinearLayout) cWind).addView(wrow);
+        vWindSub = unit(cWind, "napravi krug za procjenu");
+
+        // row 4: glide | to take-off
+        LinearLayout r4 = row(root);
+        View cGlide = card(r4, "FINESA (L/D)");
+        vGlide = big(cGlide);
+        unit(cGlide, "m naprijed po m visine");
+        View cHome = card(r4, "DO STARTA");
+        LinearLayout hrow = Ui.hbox(this);
+        hrow.setGravity(Gravity.CENTER_VERTICAL);
+        vHome = Ui.text(this, "–", 30, Ui.WHITE, true);
+        hrow.addView(vHome, new LinearLayout.LayoutParams(0, -2, 1));
+        homeArrow = new ArrowView(this, Ui.ORANGE);
+        hrow.addView(homeArrow, new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
+        ((LinearLayout) cHome).addView(hrow);
+        vHomeSub = unit(cHome, "km");
+
+        // row 5: target (only with a go-to waypoint)
+        LinearLayout r5 = row(root);
+        targetCard = card(r5, "CILJ");
+        LinearLayout trow = Ui.hbox(this);
+        trow.setGravity(Gravity.CENTER_VERTICAL);
+        vTarget = Ui.text(this, "–", 30, Ui.WHITE, true);
+        trow.addView(vTarget, new LinearLayout.LayoutParams(0, -2, 1));
+        targetArrow = new ArrowView(this, Ui.GREEN);
+        trow.addView(targetArrow, new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
+        ((LinearLayout) targetCard).addView(trow);
+        vTargetSub = unit(targetCard, "");
+        r5.setVisibility(View.GONE);
+
+        // row 6: time | distance
+        LinearLayout r6 = row(root);
+        View cTime = card(r6, "TRAJANJE LETA");
+        vTime = big(cTime);
+        unit(cTime, "h:min:s");
+        View cDist = card(r6, "PRELETJENO");
+        vDist = big(cDist);
+        uDist = unit(cDist, "km");
+
+        // row 7: fuel | sunset
+        LinearLayout r7 = row(root);
+        fuelCard = card(r7, "GORIVO");
+        vFuel = big(fuelCard);
+        vFuelSub = unit(fuelCard, "min do rezerve");
+        View cSun = card(r7, "ZALAZAK SUNCA");
+        vSunset = big(cSun);
+        vSunsetSub = unit(cSun, "");
+
+        mainButton = Ui.button(this, "UKLJUČI GPS", Ui.ORANGE, Ui.BG);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 62));
+        bp.topMargin = Ui.dp(this, 14);
+        root.addView(mainButton, bp);
+        mainButton.setOnClickListener(v -> onMainButton());
+        secondButton = Ui.button(this, "ZAPOČNI LET ODMAH", Ui.CARD2, Ui.WHITE);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 52));
+        sp.topMargin = Ui.dp(this, 8);
+        root.addView(secondButton, sp);
+        secondButton.setOnClickListener(v -> onSecondButton());
+
+        TextView note = Ui.text(this, "KikeFly je pomoćni instrument. Ne koristi ga kao jedini izvor za navigaciju, zračni prostor, "
+                + "vrijeme ili sigurnost leta. GPS i barometarska visina mogu odstupati.", 12, Ui.MUTED, false);
+        note.setPadding(0, Ui.dp(this, 14), 0, 0);
+        root.addView(note);
+        return sv;
     }
 
-    private View metricCard(String label, String initial, String unit, int weight) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(14), dp(14), dp(14), dp(14));
-        card.setBackgroundColor(Color.rgb(31, 43, 54));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(112), weight);
-        p.setMargins(0, dp(5), dp(8), dp(5));
-        TextView l = text(label, 11, Color.LTGRAY, true);
-        TextView value = text(initial, 30, Color.WHITE, true);
-        TextView u = text(unit, 11, Color.rgb(245, 166, 35), false);
-        card.addView(l); card.addView(value); card.addView(u);
-        switch (label) {
-            case "BRZINA": speed = value; break;
-            case "VISINA": altitude = value; break;
-            case "VARIO": climb = value; break;
-            case "UDALJENOST": distance = value; break;
-        }
-        card.setLayoutParams(p);
-        return card;
-    }
-
-    private LinearLayout row() {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
+    private LinearLayout row(LinearLayout parent) {
+        LinearLayout r = Ui.hbox(this);
+        parent.addView(r, new LinearLayout.LayoutParams(-1, -2));
         return r;
     }
 
-    private TextView text(String value, int size, int color, boolean bold) {
-        TextView t = new TextView(this);
-        t.setText(value); t.setTextSize(size); t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+    private View card(LinearLayout row, String label) {
+        LinearLayout c = Ui.vbox(this);
+        int p = Ui.dp(this, 10);
+        c.setPadding(p + 2, p, p, p);
+        c.setBackground(Ui.round(this, Ui.CARD, 14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
+        lp.setMargins(Ui.dp(this, 3), Ui.dp(this, 4), Ui.dp(this, 3), Ui.dp(this, 4));
+        c.setLayoutParams(lp);
+        c.addView(Ui.text(this, label, 11, Ui.MUTED, true));
+        row.addView(c);
+        return c;
+    }
+
+    private TextView big(View card) {
+        TextView t = Ui.text(this, "–", Settings.get(this).bigText() ? 50 : 38, Ui.WHITE, true);
+        t.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        t.setSingleLine(true);
+        ((LinearLayout) card).addView(t);
         return t;
     }
 
-    private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
+    private TextView unit(View card, String s) {
+        TextView t = Ui.text(this, s, 11, Ui.ORANGE, false);
+        t.setSingleLine(true);
+        ((LinearLayout) card).addView(t);
+        return t;
+    }
 
-    private void requestAndStart() {
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            String[] perms = Build.VERSION.SDK_INT >= 33
-                    ? new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, "android.permission.POST_NOTIFICATIONS"}
-                    : new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION};
-            requestPermissions(perms, REQUEST_LOCATION);
+    // ------------------------------------------------------------------ live update
+
+    private final Runnable refresh = new Runnable() {
+        @Override
+        public void run() {
+            updateFly();
+            if (tab == 1) mapPage.update();
+            main.postDelayed(this, 500);
+        }
+    };
+
+    private void updateFly() {
+        Settings s = Settings.get(this);
+        int mode = FlightState.mode;
+        boolean fix = FlightState.hasFix && System.currentTimeMillis() - FlightState.fixTime < 10000;
+        if (mode == FlightState.FLYING) {
+            modeChip.setText(FlightState.demo ? "DEMO LET" : "U LETU");
+            modeChip.setBackground(Ui.round(this, Ui.GREEN, 12));
+        } else if (mode == FlightState.READY) {
+            modeChip.setText(FlightState.demo ? "DEMO" : "SPREMAN");
+            modeChip.setBackground(Ui.round(this, Ui.ORANGE, 12));
+        } else {
+            modeChip.setText("ISKLJUČEN");
+            modeChip.setBackground(Ui.round(this, Ui.MUTED, 12));
+        }
+        String gps = mode == FlightState.IDLE ? "GPS isključen" : !fix ? "Tražim GPS…"
+                : String.format(Locale.getDefault(), "GPS ±%.0f m · %d sat", FlightState.accuracy, FlightState.satellites);
+        BatteryManager bm = (BatteryManager) getSystemService(BATTERY_SERVICE);
+        int batt = bm == null ? -1 : bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        gpsInfo.setText(gps + (batt > 0 ? " · baterija " + batt + "%" : ""));
+        clockInfo.setText(Fmt.clock(System.currentTimeMillis()));
+
+        String alarm = FlightState.alarm;
+        alarmBanner.setVisibility(alarm.isEmpty() ? View.GONE : View.VISIBLE);
+        alarmBanner.setText(alarm);
+
+        boolean live = mode != FlightState.IDLE && fix;
+        uSpeed.setText(Fmt.speedUnit(s));
+        uAlt.setText(Fmt.altUnit(s) + (Double.isNaN(FlightState.baroAlt) ? " · GPS" : String.format(Locale.getDefault(), " · baro (QNH %.0f)", s.qnh())));
+        uAgl.setText(Fmt.altUnit(s));
+        uDist.setText(Fmt.distUnit(s));
+        vSpeed.setText(live ? Fmt.speedValue(s, FlightState.speedKmh) : "–");
+        vAlt.setText(mode != FlightState.IDLE && (fix || !Double.isNaN(FlightState.baroAlt)) ? Fmt.altValue(s, FlightState.alt()) : "–");
+        double v = FlightState.vario;
+        vVario.setText(mode != FlightState.IDLE ? String.format(Locale.getDefault(), "%+.1f", v) : "–");
+        vVario.setTextColor(v > 0.3 ? Ui.GREEN : v < -1.5 ? Ui.RED : Ui.WHITE);
+        varioBar.set(mode != FlightState.IDLE ? v : 0);
+        vAgl.setText(live && FlightState.hasTakeoff ? Fmt.altValue(s, FlightState.alt() - FlightState.toAlt) : "–");
+
+        vTrack.setText(live && FlightState.speedKmh > 3 ? String.format(Locale.getDefault(), "%03.0f°", FlightState.track) : "–");
+        vTrackSub.setText(live && FlightState.speedKmh > 3 ? Geo.compass(FlightState.track) : "");
+
+        if (FlightState.windValid) {
+            vWind.setText(Fmt.speedValue(s, FlightState.windSpeed * 3.6));
+            vWindSub.setText(String.format(Locale.getDefault(), "%s iz %s (%03.0f°) · zrak %s", Fmt.speedUnit(s),
+                    Geo.compass(FlightState.windFrom), FlightState.windFrom, Fmt.speed(s, FlightState.airspeed * 3.6)));
+            // arrow shows where the wind blows, relative to the direction of flight
+            windArrow.setAngle(FlightState.windFrom + 180 - FlightState.track, true);
+        } else {
+            vWind.setText("–");
+            vWindSub.setText("napravi pun krug za procjenu");
+            windArrow.setAngle(0, false);
+        }
+
+        vGlide.setText(!Double.isNaN(FlightState.glide) && FlightState.glide < 99 ? String.format(Locale.getDefault(), "%.1f", FlightState.glide) : "–");
+
+        if (live && FlightState.hasTakeoff) {
+            double d = Geo.distance(FlightState.lat, FlightState.lon, FlightState.toLat, FlightState.toLon);
+            double brg = Geo.bearing(FlightState.lat, FlightState.lon, FlightState.toLat, FlightState.toLon);
+            vHome.setText(Fmt.distValue(s, d));
+            vHomeSub.setText(Fmt.distUnit(s) + " · " + String.format(Locale.getDefault(), "%03.0f° %s", brg, Geo.compass(brg)) + eta(d));
+            homeArrow.setAngle(brg - FlightState.track, d > 20);
+        } else {
+            vHome.setText("–");
+            vHomeSub.setText(Fmt.distUnit(s));
+            homeArrow.setAngle(0, false);
+        }
+
+        Waypoints.Wp tgt = FlightState.target;
+        ((View) targetCard.getParent()).setVisibility(tgt == null ? View.GONE : View.VISIBLE);
+        if (tgt != null) {
+            ((TextView) ((LinearLayout) targetCard).getChildAt(0)).setText("CILJ: " + tgt.name.toUpperCase(Locale.getDefault()));
+            if (live) {
+                double d = Geo.distance(FlightState.lat, FlightState.lon, tgt.lat, tgt.lon);
+                double brg = Geo.bearing(FlightState.lat, FlightState.lon, tgt.lat, tgt.lon);
+                vTarget.setText(Fmt.distValue(s, d));
+                vTargetSub.setText(Fmt.distUnit(s) + " · " + String.format(Locale.getDefault(), "%03.0f° %s", brg, Geo.compass(brg)) + eta(d));
+                targetArrow.setAngle(brg - FlightState.track, true);
+            }
+        }
+
+        vTime.setText(mode == FlightState.FLYING ? Fmt.duration(FlightState.elapsedMs) : "0:00:00");
+        vDist.setText(Fmt.distValue(s, mode == FlightState.FLYING ? FlightState.distanceM : 0));
+
+        boolean motor = s.flightType() != 2;
+        fuelCard.setVisibility(motor ? View.VISIBLE : View.INVISIBLE);
+        if (motor) {
+            double left = Fmt.fuelMinutesLeft(s) - s.fuelReserveMin();
+            vFuel.setText(String.format(Locale.getDefault(), "%.0f", Math.max(0, left)));
+            vFuel.setTextColor(left <= 0 ? Ui.RED : left < 15 ? Ui.ORANGE : Ui.WHITE);
+            vFuelSub.setText(String.format(Locale.getDefault(), "min do rezerve · %.1f L, %.1f L/h", s.tankLiters(), s.burnLph()));
+        }
+        if (FlightState.sunset > 0) {
+            long left = FlightState.sunset - System.currentTimeMillis();
+            vSunset.setText(Fmt.clock(FlightState.sunset));
+            vSunsetSub.setText(left > 0 ? "za " + (left / 3600000) + " h " + ((left / 60000) % 60) + " min" : "sunce je zašlo");
+            vSunset.setTextColor(left < 30 * 60000L ? Ui.ORANGE : Ui.WHITE);
+        } else {
+            vSunset.setText("–");
+            vSunsetSub.setText("čeka GPS");
+        }
+
+        if (mode == FlightState.FLYING) {
+            mainButton.setText("ZAVRŠI LET I SPREMI");
+            mainButton.setBackground(Ui.round(this, Ui.RED, 14));
+            mainButton.setTextColor(Ui.WHITE);
+            secondButton.setVisibility(View.GONE);
+        } else if (mode == FlightState.READY) {
+            mainButton.setText("ZAPOČNI LET SADA");
+            mainButton.setBackground(Ui.round(this, Ui.GREEN, 14));
+            mainButton.setTextColor(Ui.BG);
+            secondButton.setText("ISKLJUČI");
+            secondButton.setVisibility(View.VISIBLE);
+        } else {
+            mainButton.setText(s.autoStart() ? "UKLJUČI · LET KREĆE SAM" : "UKLJUČI I ZAPOČNI LET");
+            mainButton.setBackground(Ui.round(this, Ui.ORANGE, 14));
+            mainButton.setTextColor(Ui.BG);
+            secondButton.setText("ZAPOČNI LET ODMAH");
+            secondButton.setVisibility(s.autoStart() ? View.VISIBLE : View.GONE);
+        }
+        boolean keepOn = s.keepScreenOn() && mode != FlightState.IDLE;
+        if (keepOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private String eta(double meters) {
+        if (FlightState.speedKmh < 5) return "";
+        long min = Math.round(meters / (FlightState.speedKmh / 3.6) / 60.0);
+        return " · " + (min < 60 ? min + " min" : (min / 60) + " h " + (min % 60) + " min");
+    }
+
+    // ------------------------------------------------------------------ buttons
+
+    private void onMainButton() {
+        int mode = FlightState.mode;
+        if (mode == FlightState.FLYING) {
+            Ui.dialog(this).setTitle("Završiti let?")
+                    .setMessage("Let će se spremiti u dnevnik.")
+                    .setPositiveButton("ZAVRŠI", (d, w) -> service(FlightService.ACTION_STOP))
+                    .setNegativeButton("Nastavi let", null).show();
+        } else if (mode == FlightState.READY) {
+            service(FlightService.ACTION_START);
+        } else {
+            withLocation(() -> service(FlightService.ACTION_ARM));
+        }
+    }
+
+    private void onSecondButton() {
+        if (FlightState.mode == FlightState.READY) service(FlightService.ACTION_OFF);
+        else withLocation(() -> service(FlightService.ACTION_START));
+    }
+
+    void startDemo() {
+        withLocation(() -> {
+            service(FlightService.ACTION_DEMO);
+            selectTab(0);
+            Toast.makeText(this, "Demo let: 6 minuta simuliranog leta", Toast.LENGTH_LONG).show();
+        });
+    }
+
+    void service(String action) {
+        Intent i = new Intent(this, FlightService.class).setAction(action);
+        if (FlightState.mode == FlightState.IDLE && !FlightService.ACTION_SETTINGS.equals(action)) startForegroundService(i);
+        else if (FlightState.mode != FlightState.IDLE) startService(i);
+    }
+
+    private void withLocation(Runnable r) {
+        boolean fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        boolean notif = Build.VERSION.SDK_INT < 33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED;
+        if (fine && notif) {
+            r.run();
             return;
         }
-        startFlightService();
+        afterPermission = r;
+        String[] perms = Build.VERSION.SDK_INT >= 33
+                ? new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, "android.permission.POST_NOTIFICATIONS"}
+                : new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION};
+        requestPermissions(perms, REQ_LOCATION);
     }
 
-    private void startFlightService() {
-        if (flightLine != null) flightLine.setPoints(new java.util.ArrayList<GeoPoint>());
-        hasCenteredOnGps = false;
-        if (mapView != null) mapView.invalidate();
-        String type = typeSpinner.getSelectedItemPosition() == 0 ? "Paramotor na leđima" : "Paramotor trike";
-        Intent i = new Intent(this, FlightService.class);
-        i.setAction(FlightService.ACTION_START);
-        i.putExtra(FlightService.EXTRA_TYPE, type);
-        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
-    }
-
-    private void stopFlight() {
-        Intent i = new Intent(this, FlightService.class);
-        i.setAction(FlightService.ACTION_STOP);
-        startService(i);
-        Toast.makeText(this, "Let spremljen u dnevnik.", Toast.LENGTH_SHORT).show();
-        refreshHistory();
-    }
-
-    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQUEST_LOCATION) {
-            boolean fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-            if (fine) startFlightService();
-            else Toast.makeText(this, "Za GPS praćenje dopusti preciznu lokaciju.", Toast.LENGTH_LONG).show();
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != REQ_LOCATION) return;
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            if (afterPermission != null) afterPermission.run();
+        } else {
+            Toast.makeText(this, "Za let je potrebna precizna lokacija (GPS).", Toast.LENGTH_LONG).show();
         }
+        afterPermission = null;
     }
 
-    private void refreshHistory() {
-        if (history == null) return;
-        Map<String, ?> all = getSharedPreferences("flights", MODE_PRIVATE).getAll();
-        ArrayList<String> entries = new ArrayList<>();
-        for (Map.Entry<String, ?> e : all.entrySet()) if (e.getValue() instanceof String) entries.add((String)e.getValue());
-        Collections.sort(entries, Collections.reverseOrder());
-        if (entries.isEmpty()) { history.setText("Još nema spremljenih letova."); return; }
-        StringBuilder b = new StringBuilder();
-        int count = 0;
-        for (String e : entries) { if (count++ == 20) break; b.append("• ").append(e).append("\n\n"); }
-        history.setText(b.toString());
-    }
+    // ------------------------------------------------------------------ lifecycle
 
-    private String formatTime(long ms) {
-        long s = ms / 1000;
-        return String.format(Locale.getDefault(), "%02d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60);
-    }
-
-    @Override protected void onResume() {
+    @Override
+    protected void onResume() {
         super.onResume();
-        IntentFilter filter = new IntentFilter(FlightService.ACTION_UPDATE);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(updates, filter, Context.RECEIVER_NOT_EXPORTED);
-        else registerReceiver(updates, filter);
-        receiverRegistered = true;
-        if (mapView != null) mapView.onResume();
-        refreshHistory();
+        mapPage.onResume();
+        main.post(refresh);
     }
 
-    @Override protected void onPause() {
-        if (receiverRegistered) { unregisterReceiver(updates); receiverRegistered = false; }
-        if (mapView != null) mapView.onPause();
+    @Override
+    protected void onPause() {
+        main.removeCallbacks(refresh);
+        mapPage.onPause();
         super.onPause();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (tab != 0) selectTab(0);
+        else super.onBackPressed();
+    }
+
+    /** Settings changed: rebuild the instrument page (text size) and tell the service. */
+    void settingsChanged(boolean rebuild) {
+        if (FlightState.mode != FlightState.IDLE) service(FlightService.ACTION_SETTINGS);
+        if (rebuild) {
+            int idx = content.indexOfChild(flyPage);
+            content.removeView(flyPage);
+            flyPage = buildFlyPage();
+            content.addView(flyPage, idx);
+            flyPage.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
+        }
     }
 }
